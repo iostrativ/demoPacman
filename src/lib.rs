@@ -70,6 +70,95 @@ enum Direction {
     None,
 }
 
+struct Ghost {
+    x: f64,
+    y: f64,
+    dir: Direction,
+    speed: f64,
+    color: &'static str,
+    // Frames to wait before picking a new direction (avoids jittery turns)
+    turn_cooldown: u32,
+}
+
+const GHOST_RADIUS: f64 = 14.0;
+
+impl Ghost {
+    fn new(x: f64, y: f64, dir: Direction, speed: f64, color: &'static str) -> Self {
+        Self { x, y, dir, speed, color, turn_cooldown: 0 }
+    }
+
+    fn update(&mut self, width: f64, height: f64) {
+        match self.dir {
+            Direction::Up => self.y -= self.speed,
+            Direction::Down => self.y += self.speed,
+            Direction::Left => self.x -= self.speed,
+            Direction::Right => self.x += self.speed,
+            Direction::None => {}
+        }
+        // Wrap around edges
+        if self.x < 0.0 { self.x = width; }
+        if self.x > width { self.x = 0.0; }
+        if self.y < 0.0 { self.y = height; }
+        if self.y > height { self.y = 0.0; }
+
+        // Bounce off walls and pick a new random-ish direction
+        if self.turn_cooldown > 0 {
+            self.turn_cooldown -= 1;
+            return;
+        }
+        let mut new_dir = self.dir;
+        if self.x <= GHOST_RADIUS || self.x >= width - GHOST_RADIUS {
+            new_dir = if self.x <= GHOST_RADIUS { Direction::Right } else { Direction::Left };
+        }
+        if self.y <= GHOST_RADIUS || self.y >= height - GHOST_RADIUS {
+            new_dir = if self.y <= GHOST_RADIUS { Direction::Down } else { Direction::Up };
+        }
+        // Occasionally change direction randomly for unpredictable movement
+        if matches!(new_dir, Direction::None) || (self.x as i64 + self.y as i64) % 97 == 0 {
+            new_dir = match (self.x as i64 * 31 + self.y as i64 * 17) % 4 {
+                0 => Direction::Up,
+                1 => Direction::Down,
+                2 => Direction::Left,
+                _ => Direction::Right,
+            };
+        }
+        self.dir = new_dir;
+        self.turn_cooldown = 30;
+    }
+
+    fn draw(&self, ctx: &CanvasRenderingContext2d) {
+        // Ghost body: dome + rectangular skirt
+        ctx.set_fill_style(&JsValue::from_str(self.color));
+        ctx.begin_path();
+        ctx.arc(self.x, self.y, GHOST_RADIUS, std::f64::consts::PI, 0.0).unwrap();
+        ctx.line_to(self.x + GHOST_RADIUS, self.y + GHOST_RADIUS);
+        ctx.line_to(self.x - GHOST_RADIUS, self.y + GHOST_RADIUS);
+        ctx.close_path();
+        ctx.fill();
+        // Eyes
+        ctx.set_fill_style(&"white".into());
+        for eye_x in [self.x - 5.0, self.x + 5.0] {
+            ctx.begin_path();
+            ctx.arc(eye_x, self.y - 3.0, 4.0, 0.0, std::f64::consts::PI * 2.0).unwrap();
+            ctx.fill();
+        }
+        // Pupils, looking in the direction of travel
+        let (px, py) = match self.dir {
+            Direction::Up => (0.0, -1.5),
+            Direction::Down => (0.0, 1.5),
+            Direction::Left => (-1.5, 0.0),
+            Direction::Right => (1.5, 0.0),
+            Direction::None => (0.0, 0.0),
+        };
+        ctx.set_fill_style(&"navy".into());
+        for eye_x in [self.x - 5.0, self.x + 5.0] {
+            ctx.begin_path();
+            ctx.arc(eye_x + px, self.y - 3.0 + py, 2.0, 0.0, std::f64::consts::PI * 2.0).unwrap();
+            ctx.fill();
+        }
+    }
+}
+
 struct GameState {
     width: f64,
     height: f64,
@@ -77,6 +166,7 @@ struct GameState {
     pac_y: f64,
     dir: Direction,
     speed: f64,
+    ghosts: Vec<Ghost>,
 }
 
 impl GameState {
@@ -88,6 +178,12 @@ impl GameState {
             pac_y: height / 2.0,
             dir: Direction::None,
             speed: 2.0,
+            ghosts: vec![
+                Ghost::new(width * 0.15, height * 0.2, Direction::Right, 1.6, "red"),
+                Ghost::new(width * 0.85, height * 0.2, Direction::Left, 1.4, "cyan"),
+                Ghost::new(width * 0.15, height * 0.8, Direction::Down, 1.5, "pink"),
+                Ghost::new(width * 0.85, height * 0.8, Direction::Up, 1.7, "orange"),
+            ],
         }
     }
 
@@ -114,6 +210,11 @@ impl GameState {
         if self.pac_x > self.width { self.pac_x = 0.0; }
         if self.pac_y < 0.0 { self.pac_y = self.height; }
         if self.pac_y > self.height { self.pac_y = 0.0; }
+
+        // Move ghosts
+        for ghost in &mut self.ghosts {
+            ghost.update(self.width, self.height);
+        }
     }
 
     fn draw(&self, ctx: &CanvasRenderingContext2d) {
@@ -147,5 +248,9 @@ impl GameState {
         );
         ctx.close_path();
         ctx.fill();
+        // Draw ghosts
+        for ghost in &self.ghosts {
+            ghost.draw(ctx);
+        }
     }
 }
