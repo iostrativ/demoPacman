@@ -1,0 +1,15 @@
+{
+  "name": "demo_pacman",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "demo_pacman_bg.wasm",
+    "demo_pacman.js",
+    "demo_pacman.d.ts"
+  ],
+  "main": "demo_pacman.js",
+  "types": "demo_pacman.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
